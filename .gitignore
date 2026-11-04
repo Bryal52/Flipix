@@ -2,3 +2,5 @@
 dist/
 .DS_Store
 .swiftpm/
+windows/Flipix.Windows/bin/
+windows/Flipix.Windows/obj/

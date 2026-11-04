@@ -1,0 +1,97 @@
+name: Windows build
+
+# Builds Flipix for Windows, checks it has no network code, runs the self-test on a real
+# Windows machine, renders the windows to PNG, makes the installer and attaches it to a release.
+on:
+  push:
+    branches: [main]
+    paths: ["windows/**", "Resources/donate/**", ".github/workflows/windows.yml"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to attach the installer to (empty: just build)"
+        required: false
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Version
+        shell: pwsh
+        run: |
+          [xml]$p = Get-Content windows/Flipix.Windows/Flipix.Windows.csproj
+          $v = @($p.Project.PropertyGroup | ForEach-Object { $_.Version } | Where-Object { $_ })[0]
+          "FLIPIX_VERSION=$v" >> $env:GITHUB_ENV
+
+      - name: No network code
+        shell: pwsh
+        run: |
+          $hits = Select-String -Path windows/Flipix.Windows/*.cs -Pattern 'System\.Net|HttpClient|WebClient|WebRequest|Socket|TcpClient|UdpClient|WebView'
+          if ($hits) { $hits; Write-Error "network code found in sources"; exit 1 }
+          if (Select-String -Path windows/Flipix.Windows/Flipix.Windows.csproj -Pattern 'PackageReference') { Write-Error "Flipix must have no packages"; exit 1 }
+          dotnet build windows/Flipix.Windows -c Release
+          $dll = Get-ChildItem windows/Flipix.Windows/bin/Release -Recurse -Filter Flipix.dll | Select-Object -First 1
+          $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($dll.FullName))
+          if ($text -match 'System\.Net') { Write-Error "Flipix.dll references System.Net"; exit 1 }
+          "Network check passed: no network APIs in Flipix"
+
+      - name: Publish
+        run: >
+          dotnet publish windows/Flipix.Windows -c Release -r win-x64 --self-contained true
+          -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true
+          -o dist/win
+
+      - name: Self-test
+        shell: pwsh
+        run: |
+          $p = Start-Process dist/win/Flipix.exe -ArgumentList "--selftest" -NoNewWindow -Wait -PassThru -RedirectStandardOutput selftest.txt
+          Get-Content selftest.txt -Encoding utf8
+          if ($p.ExitCode -ne 0) { exit 1 }
+
+      - name: Snapshots
+        shell: pwsh
+        env:
+          FLIPIX_HOME: ${{ runner.temp }}\flipix-home
+        run: |
+          $p = Start-Process dist/win/Flipix.exe -ArgumentList "--snapshot", "snapshots" -NoNewWindow -Wait -PassThru
+          if ($p.ExitCode -ne 0) { exit 1 }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Flipix-snapshots
+          path: snapshots
+
+      - name: Installer and zip
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" windows/installer/flipix.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Compress-Archive -Path dist/win/Flipix.exe -DestinationPath "dist/Flipix-$env:FLIPIX_VERSION-windows-x64-portable.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Flipix-windows
+          path: |
+            dist/Flipix-*-Setup.exe
+            dist/Flipix-*-windows-x64-portable.zip
+
+      - name: Attach to release
+        if: github.event_name == 'release' || github.event.inputs.tag != ''
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = if ("${{ github.event_name }}" -eq "release") { "${{ github.event.release.tag_name }}" } else { "${{ github.event.inputs.tag }}" }
+          gh release upload $tag (Get-ChildItem dist/Flipix-*-Setup.exe).FullName (Get-ChildItem dist/Flipix-*-windows-x64-portable.zip).FullName --clobber
