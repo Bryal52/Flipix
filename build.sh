@@ -1,0 +1,81 @@
+#!/bin/sh
+# Builds Flipix.app, checks that it cannot talk to the network, signs it locally and installs it into /Applications.
+set -e
+cd "$(dirname "$0")"
+VERSION=1.0.0
+
+swift build -c release --product Flipix
+BIN=.build/release/Flipix
+"$BIN" --selftest
+
+# No network, ever: neither in the sources nor among the symbols the binary imports.
+if grep -rnE 'URLSession|URLRequest|NSURLConnection|NWConnection|NWListener|import Network|CFSocket|CFStream|WebKit|getaddrinfo|socket\(' Sources; then
+  echo "error: network code found in Sources" >&2
+  exit 1
+fi
+if nm -u "$BIN" | grep -E 'NSURLSession|NSURLConnection|NSURLRequest|nw_|_socket$|_connect$|_getaddrinfo|CFSocket|CFStreamCreatePair|WK[A-Z]'; then
+  echo "error: the binary imports network APIs" >&2
+  exit 1
+fi
+if otool -L "$BIN" | grep -E 'Network.framework|WebKit|CFNetwork|libcurl'; then
+  echo "error: the binary links a network framework" >&2
+  exit 1
+fi
+echo "Network check passed: no network APIs in Flipix"
+
+APP=dist/Flipix.app
+rm -rf dist
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp "$BIN" "$APP/Contents/MacOS/Flipix"
+cp -R Resources/donate "$APP/Contents/Resources/donate"
+
+[ -f Resources/icon-1024.png ] || swift tools/make-icon.swift Resources/icon-1024.png
+ICONSET=dist/AppIcon.iconset
+mkdir -p "$ICONSET"
+for s in 16 32 128 256 512; do
+  sips -z $s $s Resources/icon-1024.png --out "$ICONSET/icon_${s}x${s}.png" >/dev/null
+  sips -z $((s*2)) $((s*2)) Resources/icon-1024.png --out "$ICONSET/icon_${s}x${s}@2x.png" >/dev/null
+done
+iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
+rm -rf "$ICONSET"
+
+cat > "$APP/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleExecutable</key><string>Flipix</string>
+  <key>CFBundleIdentifier</key><string>com.umid.flipix</string>
+  <key>CFBundleName</key><string>Flipix</string>
+  <key>CFBundleDisplayName</key><string>Flipix</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>$VERSION</string>
+  <key>CFBundleVersion</key><string>$VERSION</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
+  <key>CFBundleDevelopmentRegion</key><string>ru</string>
+  <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
+  <key>LSUIElement</key><true/>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSPrincipalClass</key><string>NSApplication</string>
+</dict></plist>
+PLIST
+
+# Ad-hoc signature with a requirement that names only the bundle identifier: macOS keeps the
+# Accessibility permission across rebuilds instead of asking again after every update.
+codesign --force --sign - -r='designated => identifier "com.umid.flipix"' "$APP"
+codesign --verify --strict "$APP"
+
+pkill -x Flipix 2>/dev/null || true
+rm -rf /Applications/Flipix.app
+cp -R "$APP" /Applications/
+xattr -dr com.apple.quarantine /Applications/Flipix.app 2>/dev/null || true
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f /Applications/Flipix.app
+echo "Installed /Applications/Flipix.app"
+
+rm -rf dist/dmg "dist/Flipix-$VERSION.dmg"
+mkdir -p dist/dmg
+cp -R "$APP" dist/dmg/
+ln -s /Applications dist/dmg/Applications
+hdiutil create -quiet -volname "Flipix $VERSION" -srcfolder dist/dmg -ov -format UDZO "dist/Flipix-$VERSION.dmg"
+rm -rf dist/dmg
+echo "Disk image dist/Flipix-$VERSION.dmg"
