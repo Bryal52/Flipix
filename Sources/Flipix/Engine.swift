@@ -283,6 +283,7 @@ final class Engine {
     func convertTriggered() {
         guard let pair else { return }
         if let range = lastWordRange(wholePhrase: settings.wholePhrase) {
+            let typed = buffer[range.start...].map(\.text).joined()
             var text = ""
             for i in range.start..<buffer.count {
                 let to = pair.other(than: buffer[i].layout)
@@ -297,7 +298,7 @@ final class Engine {
             select(buffer[range.end - 1].layout)
             inject { injector in
                 injector.waitForModifiers()
-                injector.tap(51, times: deleteCount)
+                injector.deleteBackward(count: deleteCount, typed: typed)
                 injector.type(text)
             }
             return
@@ -339,6 +340,7 @@ final class Engine {
     func caseTriggered() {
         if let range = lastWordRange(wholePhrase: settings.wholePhrase) {
             let old = buffer[range.start..<range.end].map(\.text).joined()
+            let typed = buffer[range.start...].map(\.text).joined()
             let new = Array(nextCase(old))
             guard new.count == range.end - range.start else { return }
             for (offset, i) in (range.start..<range.end).enumerated() where buffer[i].text != String(new[offset]) {
@@ -348,7 +350,7 @@ final class Engine {
             let deleteCount = buffer.count - range.start
             inject { injector in
                 injector.waitForModifiers()
-                injector.tap(51, times: deleteCount)
+                injector.deleteBackward(count: deleteCount, typed: typed)
                 injector.type(String(new) + tail)
             }
             return
@@ -382,7 +384,7 @@ final class Engine {
         select(to)
         let count = word.count
         inject { injector in
-            injector.tap(51, times: count)
+            injector.deleteBackward(count: count, typed: typed)
             injector.type(converted + " ")
         }
         return true

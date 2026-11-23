@@ -52,6 +52,47 @@ final class Injector {
         }
     }
 
+    // MARK: - Deleting the typed word
+
+    /// Text before the caret in the focused field, when the app exposes it and nothing is selected.
+    private func textBeforeCaret() -> String? {
+        var focused: CFTypeRef?, value: CFTypeRef?, range: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(AXUIElementCreateSystemWide(), kAXFocusedUIElementAttribute as CFString,
+                                            &focused) == .success,
+              let element = focused, CFGetTypeID(element) == AXUIElementGetTypeID() else { return nil }
+        let field = element as! AXUIElement
+        guard AXUIElementCopyAttributeValue(field, kAXValueAttribute as CFString, &value) == .success,
+              let text = value as? String,
+              AXUIElementCopyAttributeValue(field, kAXSelectedTextRangeAttribute as CFString, &range) == .success,
+              let range, CFGetTypeID(range) == AXValueGetTypeID() else { return nil }
+        var caret = CFRange()
+        guard AXValueGetValue(range as! AXValue, .cfRange, &caret), caret.length == 0,
+              caret.location <= (text as NSString).length else { return nil }
+        return (text as NSString).substring(to: caret.location)
+    }
+
+    /// Deletes `typed` (`count` keys typed just before the caret) with Backspace. Some fields drop a
+    /// Backspace (Spotlight does), so when the app shows its text the result is checked and finished off.
+    func deleteBackward(count: Int, typed: String) {
+        let before = textBeforeCaret()
+        tap(51, times: count)
+        guard let before, before.hasSuffix(typed) else { return }
+        let target = String(before.dropLast(typed.count))
+        var previous: String?
+        for _ in 0..<12 {
+            usleep(25_000)
+            guard let now = textBeforeCaret() else { return }
+            if now == target { return }
+            // Act only on a settled field that still holds a letter or two of the word, never guess more.
+            if now == previous, now.hasPrefix(target), now.count - target.count <= 2 {
+                tap(51, times: now.count - target.count)
+                previous = nil
+                continue
+            }
+            previous = now
+        }
+    }
+
     // MARK: - Selection
 
     /// Selected text of the focused field through Accessibility; nil when the app does not tell.
