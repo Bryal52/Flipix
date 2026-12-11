@@ -1,7 +1,11 @@
 #!/bin/sh
 # Builds Flipix.app, checks that it cannot talk to the network, signs it locally and installs it into /Applications.
+#   ./build.sh               build, self-test, sign, install and make the DMG
+#   ./build.sh --no-install  the same without touching /Applications or the running Flipix
 set -e
 cd "$(dirname "$0")"
+INSTALL=1
+[ "$1" = "--no-install" ] && INSTALL=0
 VERSION=1.0.0
 
 swift build -c release --product Flipix
@@ -60,17 +64,25 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </dict></plist>
 PLIST
 
-# Ad-hoc signature with a requirement that names only the bundle identifier: macOS keeps the
-# Accessibility permission across rebuilds instead of asking again after every update.
-codesign --force --sign - -r='designated => identifier "com.umid.flipix"' "$APP"
+# Sign with the Apple Development certificate from the login keychain. macOS then ties permissions
+# (and Keychain items) to that certificate: they survive rebuilds, and another app cannot inherit them
+# just by using the same bundle identifier. Without the certificate the signature is ad hoc and pinned
+# to this exact build (macOS asks for permissions again after each rebuild) - never identifier-only.
+IDENTITY=$(security find-identity -v -p codesigning | awk -F'"' '/"Apple Development: /{print $2; exit}')
+# Hardened Runtime: DYLD_* variables are ignored and only Apple-signed or same-team libraries load, so
+# no code can be slipped into Flipix to read the keyboard through its permission.
+codesign --force --sign "${IDENTITY:--}" --options runtime "$APP"
+codesign -d -r- "$APP" 2>&1 | grep designated
 codesign --verify --strict "$APP"
 
+if [ "$INSTALL" = 1 ]; then
 pkill -x Flipix 2>/dev/null || true
 rm -rf /Applications/Flipix.app
 cp -R "$APP" /Applications/
 xattr -dr com.apple.quarantine /Applications/Flipix.app 2>/dev/null || true
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f /Applications/Flipix.app
 echo "Installed /Applications/Flipix.app"
+fi
 
 rm -rf dist/dmg "dist/Flipix-$VERSION.dmg"
 mkdir -p dist/dmg
