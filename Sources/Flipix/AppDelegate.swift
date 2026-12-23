@@ -109,8 +109,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc func openAccessibility() {
-        AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
-        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+        // Flipix may not open links or other apps (Lockdown.swift), System Settings included.
+        let alert = NSAlert()
+        alert.messageText = "Как выдать доступ"
+        alert.informativeText = "Системные настройки → Конфиденциальность и безопасность → Универсальный доступ → включи Flipix. "
+            + "Перезапускать программу не нужно."
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
     }
 
     @objc func showSettings() {

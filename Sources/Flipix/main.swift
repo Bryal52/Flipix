@@ -90,6 +90,19 @@ func snapshot(to dir: String) {
     }
 }
 
+// First of all, before any other code: no network for this process, ever. Refuse to run without that.
+guard Lockdown.close() else {
+    if CommandLine.arguments.count > 1 {  // --selftest and --snapshot: no window
+        print("FAIL network lockdown")
+        exit(1)
+    }
+    let alert = NSAlert()
+    alert.messageText = "Flipix не запущен"
+    alert.informativeText = "macOS не дала закрыть программе доступ в интернет, а без этого Flipix не работает."
+    alert.runModal()
+    exit(1)
+}
+
 let app = NSApplication.shared
 let args = CommandLine.arguments
 if args.contains("--selftest") {

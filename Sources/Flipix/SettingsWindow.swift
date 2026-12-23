@@ -21,7 +21,7 @@ final class SettingsWindow: NSObject, NSTextViewDelegate, NSTableViewDataSource,
     private let neverText = NSTextView()
     private let alwaysText = NSTextView()
     private let permissionLabel = NSTextField(labelWithString: "")
-    private let permissionButton = NSButton(title: "Открыть настройки доступа", target: nil, action: nil)
+    private let permissionButton = NSButton(title: "Как выдать доступ", target: nil, action: nil)
 
     init(engine: Engine, onChange: @escaping () -> Void) {
         self.engine = engine
@@ -243,7 +243,7 @@ final class SettingsWindow: NSObject, NSTextViewDelegate, NSTableViewDataSource,
         header.spacing = 16
 
         let privacy = NSTextField(wrappingLabelWithString: """
-        • Ни одного обращения к сети: нет проверки обновлений, статистики, аналитики и «облака». В коде нет сетевых вызовов вообще — сборка проверяет это и падает, если они появятся.
+        • Ни одного обращения к сети: нет проверки обновлений, статистики, аналитики и «облака». Доступ в интернет закрыт на уровне ядра macOS сразу при запуске, и сама программа вернуть его не может.
         • Набранное хранится только в памяти: последние ~120 нажатий текущей фразы. Буфер стирается при щелчке мышью, стрелках, Enter, сочетаниях клавиш и смене приложения.
         • Ничего не пишется на диск, кроме настроек (~/Library/Preferences/com.umid.flipix.plist).
         • Поля паролей macOS скрывает от всех программ — Flipix их не видит.

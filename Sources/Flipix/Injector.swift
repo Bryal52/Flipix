@@ -141,7 +141,7 @@ final class Injector {
     private func paste(_ text: String) {
         let pb = NSPasteboard.general
         let saved = saveClipboard(pb)
-        pb.clearContents()
+        pb.prepareForNewContents(with: .currentHostOnly)  // not to the iPhone through Universal Clipboard
         let item = NSPasteboardItem()
         item.setString(text, forType: .string)
         item.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.TransientType"))

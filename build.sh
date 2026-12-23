@@ -13,7 +13,7 @@ BIN=.build/release/Flipix
 "$BIN" --selftest
 
 # No network, ever: neither in the sources nor among the symbols the binary imports.
-if grep -rnE 'URLSession|URLRequest|NSURLConnection|NWConnection|NWListener|import Network|CFSocket|CFStream|WebKit|getaddrinfo|socket\(' Sources; then
+if grep -rnE 'URLSession|URLRequest|NSURLConnection|NWConnection|NWListener|import Network|CFSocket|CFStream|import WebKit|WKWebView|getaddrinfo|socket\(' Sources; then
   echo "error: network code found in Sources" >&2
   exit 1
 fi
@@ -26,6 +26,10 @@ if otool -L "$BIN" | grep -E 'Network.framework|WebKit|CFNetwork|libcurl'; then
   exit 1
 fi
 echo "Network check passed: no network APIs in Flipix"
+
+# And the kernel refuses it anyway: try to get out for real after the same lockdown.
+swiftc Sources/Flipix/Lockdown.swift tools/lockdown-probe/main.swift -o .build/lockdown-probe
+.build/lockdown-probe
 
 APP=dist/Flipix.app
 rm -rf dist
