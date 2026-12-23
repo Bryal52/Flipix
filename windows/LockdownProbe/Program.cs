@@ -7,8 +7,23 @@ using Flipix;
 if (Lockdown.RunCommand(args) is { } code) return code;
 
 // "serve": a second copy of this exe elsewhere, not blocked, that the probe connects to.
+// It writes down every UDP packet that really arrives.
+string arrived = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "udp.txt"));
 if (args is ["serve"])
 {
+    File.WriteAllText(arrived, "");
+    foreach (var address in new[] { IPAddress.Loopback, IPAddress.IPv6Loopback })
+    {
+        var udp = new UdpClient(new IPEndPoint(address, 47812));
+        _ = Task.Run(async () =>
+        {
+            while (true)
+            {
+                var got = await udp.ReceiveAsync();
+                lock (arrived) File.AppendAllText(arrived, System.Text.Encoding.ASCII.GetString(got.Buffer) + "\n");
+            }
+        });
+    }
     var servers = new[] { new TcpListener(IPAddress.Loopback, 47811), new TcpListener(IPAddress.IPv6Loopback, 47811) };
     foreach (var s in servers) s.Start();
     var accepts = servers.Select(async s => { while (true) (await s.AcceptTcpClientAsync()).Dispose(); });
@@ -26,10 +41,24 @@ bool Tcp(IPAddress to)
     using var s = new Socket(to.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
     try { s.Connect(to, 47811); return true; } catch (SocketException e) { Console.WriteLine($"     {e.SocketErrorCode}"); return false; }
 }
-bool Udp()
+// Windows may drop a blocked datagram without telling the sender, so what counts is whether it arrives.
+bool Udp(IPAddress to, bool connected)
 {
-    using var s = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
-    try { s.SendTo([1], new IPEndPoint(IPAddress.Loopback, 47812)); return true; } catch (SocketException) { return false; }
+    string text = Guid.NewGuid().ToString();
+    using var s = new Socket(to.AddressFamily, SocketType.Dgram, ProtocolType.Udp);
+    string sent = "sent";
+    try
+    {
+        var data = System.Text.Encoding.ASCII.GetBytes(text);
+        if (connected) s.Connect(to, 47812);
+        for (int i = 0; i < 3; i++) { if (connected) s.Send(data); else s.SendTo(data, new IPEndPoint(to, 47812)); }
+    }
+    catch (SocketException e) { sent = e.SocketErrorCode.ToString(); }
+    Thread.Sleep(700);
+    using var file = new StreamReader(new FileStream(arrived, FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
+    bool got = file.ReadToEnd().Contains(text);
+    Console.WriteLine($"     {sent}, {(got ? "arrived" : "did not arrive")}");
+    return got;
 }
 bool Http()
 {
@@ -53,7 +82,9 @@ bool open = args is ["open"];
 Check(open ? "filters absent" : "filters present", Lockdown.IsClosed() != open);
 Check("tcp v4", Tcp(IPAddress.Loopback) == open);
 Check("tcp v6", Tcp(IPAddress.IPv6Loopback) == open);
-Check("udp", Udp() == open);
+Check("udp v4", Udp(IPAddress.Loopback, false) == open);
+Check("udp v4 connected", Udp(IPAddress.Loopback, true) == open);
+Check("udp v6", Udp(IPAddress.IPv6Loopback, false) == open);
 Check("http", Http() == open);
 if (!open)
 {
