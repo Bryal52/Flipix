@@ -160,8 +160,15 @@ static class Lockdown
     [StructLayout(LayoutKind.Sequential)]
     struct Blob { public uint Size; public IntPtr Data; }
 
-    [StructLayout(LayoutKind.Sequential)]
-    struct Condition { public Guid Field; public uint Match; public uint Type; public ulong Value; }
+    // FWPM_FILTER_CONDITION0, 64-bit: the value is a nested struct, so its type starts on an 8-byte boundary
+    [StructLayout(LayoutKind.Explicit, Size = 40)]
+    struct Condition
+    {
+        [FieldOffset(0)] public Guid Field;
+        [FieldOffset(16)] public uint Match;
+        [FieldOffset(24)] public uint Type;
+        [FieldOffset(32)] public ulong Value;
+    }
 
     // FWPM_FILTER0, 64-bit
     [StructLayout(LayoutKind.Sequential)]
