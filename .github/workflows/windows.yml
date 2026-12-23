@@ -137,6 +137,7 @@ jobs:
 
       - name: Snapshots
         shell: pwsh
+        timeout-minutes: 2
         env:
           FLIPIX_HOME: ${{ runner.temp }}\flipix-home
         run: |

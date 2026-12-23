@@ -189,7 +189,7 @@ sealed class SettingsForm : Form
     Control AboutPage()
     {
         var col = Column();
-        var icon = new PictureBox { Image = new Icon(Icons.App, 96, 96).ToBitmap(), SizeMode = PictureBoxSizeMode.Zoom, Size = new Size(80, 80) };
+        var icon = new Picture(new Icon(Icons.App, 96, 96).ToBitmap(), 80);
         var name = new Label { Text = "Flipix", AutoSize = true, Font = new Font(Font.FontFamily, 22, FontStyle.Bold) };
         var version = typeof(SettingsForm).Assembly.GetName().Version;
         var sub = new Label { Text = $"Версия {version?.ToString(3)} · исправляет текст, набранный не в той раскладке", AutoSize = true,

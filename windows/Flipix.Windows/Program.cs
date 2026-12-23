@@ -132,6 +132,21 @@ static class SelfTest
         Application.DoEvents();
         Save(donate, "donate");
 
+        using (var app = new TrayApp())
+        {
+            var menu = app.OpenMenu();
+            Application.DoEvents();
+            Save(menu, "menu");
+            menu.Close();
+        }
+        // The system file dialog opens and is closed by a timer: everything it needs is in the exe.
+        using (var closer = new System.Windows.Forms.Timer { Interval = 1500, Enabled = true })
+        using (var dialog = new OpenFileDialog { Filter = "Программы (*.exe)|*.exe", Multiselect = true })
+        {
+            closer.Tick += (_, _) => Native.PostMessage(Native.GetForegroundWindow(), 0x10 /* WM_CLOSE */, IntPtr.Zero, IntPtr.Zero);
+            Console.WriteLine("file dialog: " + dialog.ShowDialog());
+        }
+
         var icons = new (string Name, Bitmap Bmp)[]
         {
             ("tray-mark", Icons.Mark(64, Color.White, false)),

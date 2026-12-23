@@ -32,11 +32,7 @@ sealed class DonateForm : Form
             FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false, Padding = new Padding(28, 18, 28, 16),
         };
         // The kitten: Resources/donate/kitten.png, replaceable with any picture of the same name.
-        var kitten = new PictureBox
-        {
-            Image = Image.FromStream(asm.GetManifestResourceStream("kitten.png")!), SizeMode = PictureBoxSizeMode.Zoom,
-            Size = new Size(190, 190), Anchor = AnchorStyles.None,
-        };
+        var kitten = new Picture(Image.FromStream(asm.GetManifestResourceStream("kitten.png")!), 190) { Anchor = AnchorStyles.None };
         var title = new Label
         {
             Text = "Спасибо, что пользуетесь Flipix!", AutoSize = true, Anchor = AnchorStyles.None,

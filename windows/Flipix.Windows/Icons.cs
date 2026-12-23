@@ -167,3 +167,30 @@ static class Icons
         return bmp;
     }
 }
+
+/// A scaled picture. The standard PictureBox can load from the web and drags the network library in.
+sealed class Picture : Control
+{
+    readonly Image image;
+
+    public Picture(Image image, int size)
+    {
+        this.image = image;
+        Size = new Size(size, size);
+        SetStyle(ControlStyles.SupportsTransparentBackColor | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        SetStyle(ControlStyles.Selectable, false);
+        BackColor = Color.Transparent;
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+        e.Graphics.DrawImage(image, ClientRectangle);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) image.Dispose();
+        base.Dispose(disposing);
+    }
+}

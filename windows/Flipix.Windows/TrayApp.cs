@@ -93,6 +93,14 @@ sealed class TrayApp : ApplicationContext
         menu.Items.Add("Выйти из Flipix", null, (_, _) => ExitThread());
     }
 
+    /// For the CI snapshot: the menu as it opens from the tray.
+    public ContextMenuStrip OpenMenu()
+    {
+        BuildMenu();
+        menu.Show(100, 100);
+        return menu;
+    }
+
     ToolStripMenuItem Check(string title, bool on, Action toggle)
     {
         var item = new ToolStripMenuItem(title) { Checked = on };
