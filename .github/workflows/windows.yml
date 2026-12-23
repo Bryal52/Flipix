@@ -39,6 +39,12 @@ jobs:
         run: |
           $hits = Select-String -Path windows/Flipix.Windows/*.cs -Pattern 'System\.Net|HttpClient|WebClient|WebRequest|Socket|TcpClient|UdpClient|WebView'
           if ($hits) { $hits; Write-Error "network code found in sources"; exit 1 }
+          # Windows itself may be called only through these libraries: none of them can send anything.
+          $allowed = 'advapi32.dll fwpuclnt.dll kernel32.dll user32.dll'
+          $calls = Select-String -Path windows/Flipix.Windows/*.cs -Pattern '(?:DllImport|LibraryImport)\(\s*([^,)]+)' -AllMatches | ForEach-Object { $_.Matches }
+          $other = $calls | ForEach-Object { $_.Groups[1].Value.Trim() } | Where-Object { $_.Trim('"') -notin $allowed.Split(' ') } | Sort-Object -Unique
+          if (-not $calls -or $other) { $other; Write-Error "unexpected system library in sources"; exit 1 }
+          if (Select-String -Path windows/Flipix.Windows/*.cs -Pattern 'NativeLibrary|LoadLibrary|GetProcAddress') { Write-Error "library loaded by name"; exit 1 }
           if (Select-String -Path windows/Flipix.Windows/Flipix.Windows.csproj -Pattern 'PackageReference') { Write-Error "Flipix must have no packages"; exit 1 }
           dotnet build windows/Flipix.Windows -c Release
           $dll = Get-ChildItem windows/Flipix.Windows/bin/Release -Recurse -Filter Flipix.dll | Select-Object -First 1
@@ -169,6 +175,6 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || github.event.inputs.tag }}
         run: |
-          $tag = if ("${{ github.event_name }}" -eq "release") { "${{ github.event.release.tag_name }}" } else { "${{ github.event.inputs.tag }}" }
-          gh release upload $tag (Get-ChildItem dist/Flipix-*-Setup.exe).FullName (Get-ChildItem dist/Flipix-*-windows-x64-portable.zip).FullName --clobber
+          gh release upload "$env:TAG" (Get-ChildItem dist/Flipix-*-Setup.exe).FullName (Get-ChildItem dist/Flipix-*-windows-x64-portable.zip).FullName --clobber

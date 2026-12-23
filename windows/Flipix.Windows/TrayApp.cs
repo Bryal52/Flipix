@@ -16,10 +16,11 @@ sealed class TrayApp : ApplicationContext
     string iconKey = "";
     Color foreground = Icons.Foreground;
 
-    public TrayApp()
+    /// `listen` false: only the icon and the menu, the keyboard is not touched (CI snapshots).
+    public TrayApp(bool listen = true)
     {
         engine.LayoutChanged += UpdateIcon;
-        engine.Start();
+        if (listen) engine.Start();
         tray.Text = "Flipix";
         tray.ContextMenuStrip = menu;
         menu.Opening += (_, _) => BuildMenu();
@@ -31,6 +32,7 @@ sealed class TrayApp : ApplicationContext
         poll.Tick += (_, _) => UpdateIcon();
         tray.MouseMove += (_, _) => UpdateIcon();
         SystemEvents.UserPreferenceChanged += ThemeChanged;
+        if (!listen) return;
         if (!engine.IsRunning)
             MessageBox.Show("Flipix не смог подключиться к клавиатуре.", "Flipix", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         OfferToClosePunto();

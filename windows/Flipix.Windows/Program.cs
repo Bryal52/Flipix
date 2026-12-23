@@ -132,7 +132,7 @@ static class SelfTest
         Application.DoEvents();
         Save(donate, "donate");
 
-        using (var app = new TrayApp())
+        using (var app = new TrayApp(listen: false))
         {
             var menu = app.OpenMenu();
             Application.DoEvents();

@@ -182,7 +182,9 @@ final class Injector {
     }
 
     private func restoreClipboard(_ pb: NSPasteboard, _ items: [[NSPasteboard.PasteboardType: Data]]) {
-        pb.clearContents()
+        // macOS does not tell whether the contents were meant for this Mac only (a password manager's are),
+        // so what is put back never goes to other devices through Universal Clipboard.
+        pb.prepareForNewContents(with: .currentHostOnly)
         let objects = items.map { types -> NSPasteboardItem in
             let item = NSPasteboardItem()
             for (type, data) in types { item.setData(data, forType: type) }
