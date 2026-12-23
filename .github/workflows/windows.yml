@@ -49,7 +49,7 @@ jobs:
       - name: Publish
         run: >
           dotnet publish windows/Flipix.Windows -c Release -r win-x64 --self-contained true
-          -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true
+          -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=false
           -o dist/win
 
       - name: Self-test
@@ -102,6 +102,46 @@ jobs:
           Stop-Process $server
           if ($bad) { exit 1 }
           exit 0
+
+      # The real Flipix.exe and a test window: typing, both ways, selection, clipboard, a click, a password box.
+      - name: Live typing
+        shell: pwsh
+        timeout-minutes: 5
+        env:
+          FLIPIX_HOME: ${{ runner.temp }}\flipix-typing
+        run: |
+          Set-WinUserLanguageList -LanguageList en-US, ru-RU -Force
+          $exe = (Resolve-Path dist/win/Flipix.exe).Path
+          "exe: {0:N1} MB" -f ((Get-Item $exe).Length / 1MB)
+          (Start-Process $exe -ArgumentList "--close-network" -Wait -PassThru).ExitCode
+          function Weigh($name, $path) {
+            $w = [Diagnostics.Stopwatch]::StartNew()
+            $p = Start-Process $path -PassThru
+            $null = $p.WaitForInputIdle(20000)
+            $start = $w.ElapsedMilliseconds
+            Start-Sleep 4
+            $p.Refresh(); $cpu = $p.TotalProcessorTime.TotalMilliseconds
+            Start-Sleep 10
+            $p.Refresh()
+            "{0}: start {1} ms, private {2:N0} MB, working set {3:N0} MB, idle CPU {4:N0} ms in 10 s, threads {5}, alive {6}" -f $name, $start, ($p.PrivateMemorySize64/1MB), ($p.WorkingSet64/1MB), ($p.TotalProcessorTime.TotalMilliseconds - $cpu), $p.Threads.Count, (-not $p.HasExited) | Out-Host
+            $p
+          }
+          # TEMP-COMPARE
+          Invoke-WebRequest https://github.com/Bryal52/Flipix/releases/download/v1.0.0/Flipix-1.0.0-windows-x64-portable.zip -OutFile old.zip
+          Expand-Archive old.zip old
+          (Weigh "warm-up old" (Resolve-Path old/Flipix.exe).Path).Kill()
+          $o = Weigh "old" (Resolve-Path old/Flipix.exe).Path
+          dotnet publish windows/LockdownProbe -c Release -o C:/probe/typing | Out-Null
+          C:/probe/typing/LockdownProbe.exe type
+          $o.Kill(); Start-Sleep 1
+          # /TEMP-COMPARE
+          (Weigh "first run" $exe).Kill()
+          $n = Weigh "new" $exe
+          C:/probe/typing/LockdownProbe.exe type
+          $code = $LASTEXITCODE
+          if ($n.HasExited) { "FAIL Flipix.exe has died"; $code = 1 } else { $n.Kill() }
+          Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='.NET Runtime'} -MaxEvents 3 -ErrorAction SilentlyContinue | ForEach-Object { $_.Message }
+          exit $code
 
       - name: Snapshots
         shell: pwsh

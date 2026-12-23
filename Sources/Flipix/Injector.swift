@@ -54,34 +54,60 @@ final class Injector {
 
     // MARK: - Deleting the typed word
 
-    /// Text before the caret in the focused field, when the app exposes it and nothing is selected.
-    private func textBeforeCaret() -> String? {
-        var focused: CFTypeRef?, value: CFTypeRef?, range: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(AXUIElementCreateSystemWide(), kAXFocusedUIElementAttribute as CFString,
-                                            &focused) == .success,
+    /// The focused element; an app that hangs is given up on quickly instead of after the default six seconds.
+    private func focusedField() -> AXUIElement? {
+        var focused: CFTypeRef?
+        let system = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(system, 0.5)
+        guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
               let element = focused, CFGetTypeID(element) == AXUIElementGetTypeID() else { return nil }
         let field = element as! AXUIElement
+        AXUIElementSetMessagingTimeout(field, 0.5)
+        return field
+    }
+
+    /// Position of the caret when nothing is selected.
+    private func caret(in field: AXUIElement) -> Int? {
+        var value: CFTypeRef?
+        var range = CFRange()
+        guard AXUIElementCopyAttributeValue(field, kAXSelectedTextRangeAttribute as CFString, &value) == .success,
+              let value, CFGetTypeID(value) == AXValueGetTypeID(),
+              AXValueGetValue(value as! AXValue, .cfRange, &range), range.length == 0, range.location >= 0 else { return nil }
+        return range.location
+    }
+
+    /// Text from `start` up to the caret, when the app exposes it. A long document is asked for just that
+    /// piece; a short field (Spotlight, a chat) gives its whole value, which more apps support.
+    private func textBeforeCaret(from start: Int) -> String? {
+        guard let field = focusedField(), let caret = caret(in: field), caret >= start else { return nil }
+        var value: CFTypeRef?
+        if start > 0 {
+            var range = CFRange(location: start, length: caret - start)
+            guard let argument = AXValueCreate(.cfRange, &range),
+                  AXUIElementCopyParameterizedAttributeValue(field, kAXStringForRangeParameterizedAttribute as CFString,
+                                                             argument, &value) == .success else { return nil }
+            return value as? String
+        }
         guard AXUIElementCopyAttributeValue(field, kAXValueAttribute as CFString, &value) == .success,
-              let text = value as? String,
-              AXUIElementCopyAttributeValue(field, kAXSelectedTextRangeAttribute as CFString, &range) == .success,
-              let range, CFGetTypeID(range) == AXValueGetTypeID() else { return nil }
-        var caret = CFRange()
-        guard AXValueGetValue(range as! AXValue, .cfRange, &caret), caret.length == 0,
-              caret.location <= (text as NSString).length else { return nil }
-        return (text as NSString).substring(to: caret.location)
+              let text = value as? NSString, caret <= text.length else { return nil }
+        return text.substring(to: caret)
     }
 
     /// Deletes `typed` (`count` keys typed just before the caret) with Backspace. Some fields drop a
     /// Backspace (Spotlight does), so when the app shows its text the result is checked and finished off.
     func deleteBackward(count: Int, typed: String) {
-        let before = textBeforeCaret()
+        var start = 0
+        if let field = focusedField(), let caret = caret(in: field), caret > 2000 {
+            start = caret - typed.utf16.count - 50
+        }
+        let before = textBeforeCaret(from: start)
         tap(51, times: count)
         guard let before, before.hasSuffix(typed) else { return }
         let target = String(before.dropLast(typed.count))
         var previous: String?
         for _ in 0..<12 {
             usleep(25_000)
-            guard let now = textBeforeCaret() else { return }
+            guard let now = textBeforeCaret(from: start) else { return }
             if now == target { return }
             // Act only on a settled field that still holds a letter or two of the word, never guess more.
             if now == previous, now.hasPrefix(target), now.count - target.count <= 2 {
@@ -96,19 +122,15 @@ final class Injector {
     // MARK: - Selection
 
     /// Selected text of the focused field through Accessibility; nil when the app does not tell.
-    func selectedTextAX() -> String? {
-        let system = AXUIElementCreateSystemWide()
-        var focused: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
-              let element = focused, CFGetTypeID(element) == AXUIElementGetTypeID() else { return nil }
+    private func selectedTextAX() -> String? {
         var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element as! AXUIElement, kAXSelectedTextAttribute as CFString, &value) == .success
-        else { return nil }
+        guard let field = focusedField(),
+              AXUIElementCopyAttributeValue(field, kAXSelectedTextAttribute as CFString, &value) == .success else { return nil }
         return value as? String
     }
 
     /// Copies the selection with ⌘C and puts the clipboard back afterwards. Nil when nothing got copied.
-    func selectedTextByCopy() -> String? {
+    private func selectedTextByCopy() -> String? {
         let pb = NSPasteboard.general
         let saved = saveClipboard(pb)
         let before = pb.changeCount

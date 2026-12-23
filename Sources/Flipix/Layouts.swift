@@ -8,6 +8,7 @@ final class KeyboardLayout {
     let language: String
     let source: TISInputSource
     private let layoutData: Data
+    private static let cyrillic: Set<String> = ["ru", "uk", "be", "bg", "sr", "mk", "kk", "ky", "tg", "mn"]
 
     init?(source: TISInputSource) {
         guard let id = Self.string(source, kTISPropertyInputSourceID),
@@ -28,7 +29,7 @@ final class KeyboardLayout {
     /// Two-letter label for the menu bar: EN, RU, UK…
     var shortName: String { String(language.prefix(2)).uppercased() }
 
-    var isCyrillic: Bool { ["ru", "uk", "be", "bg", "sr", "mk", "kk", "ky", "tg", "mn"].contains(String(language.prefix(2))) }
+    var isCyrillic: Bool { Self.cyrillic.contains(String(language.prefix(2))) }
 
     /// The character this key produces in this layout (dead keys disabled).
     func character(keyCode: UInt16, shift: Bool, capsLock: Bool = false) -> String {
@@ -78,7 +79,7 @@ struct LayoutPair {
 
     /// Picks the configured layouts, falling back to the first Latin and the first Cyrillic one.
     static func resolve(firstID: String, secondID: String) -> LayoutPair? {
-        let all = enabledLayouts()
+        let all = KeyboardLayout.enabled()
         guard all.count >= 2 else { return nil }
         let a = all.first { $0.id == firstID } ?? all.first { !$0.isCyrillic } ?? all[0]
         let b = all.first { $0.id == secondID && $0.id != a.id }
@@ -86,8 +87,6 @@ struct LayoutPair {
             ?? all.first { $0.id != a.id }!
         return LayoutPair(first: a, second: b)
     }
-
-    static func enabledLayouts() -> [KeyboardLayout] { KeyboardLayout.enabled() }
 
     func other(than layout: KeyboardLayout) -> KeyboardLayout {
         layout.id == first.id ? second : first

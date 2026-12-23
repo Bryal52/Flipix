@@ -6,6 +6,8 @@ using Flipix;
 
 if (Lockdown.RunCommand(args) is { } code) return code;
 
+if (args is ["type"]) return LiveTyping.Run();
+
 // "serve": a second copy of this exe elsewhere, not blocked, that the probe connects to.
 // It writes down every UDP packet that really arrives.
 string arrived = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "udp.txt"));

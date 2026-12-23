@@ -1,5 +1,6 @@
 // Draws the white kitten with a Flipix mug for the donate window.
 // usage: swift tools/make-kitten.swift Resources/donate/kitten.png
+// then: sips -Z 420 Resources/donate/kitten.png (shown at 190 pt, no need to ship more)
 // The PNG can be replaced by any picture with the same name.
 import AppKit
 

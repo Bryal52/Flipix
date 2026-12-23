@@ -4,12 +4,12 @@ using System.Text.Json;
 
 namespace Flipix;
 
+sealed record DonateCard(string brand, string number);
+sealed record DonateData(string image, string holder, List<DonateCard> cards);
+
 /// "Support the author" window: the kitten, a thank-you note and the bank cards from donate.json.
 sealed class DonateForm : Form
 {
-    sealed record Card(string brand, string number);
-    sealed record DonateData(string image, string holder, List<Card> cards);
-
     public DonateForm()
     {
         Text = "Поддержать Flipix";
@@ -25,7 +25,7 @@ sealed class DonateForm : Form
 
         var asm = Assembly.GetExecutingAssembly();
         DonateData? data = null;
-        try { data = JsonSerializer.Deserialize<DonateData>(asm.GetManifestResourceStream("donate.json")!); } catch { }
+        try { data = JsonSerializer.Deserialize(asm.GetManifestResourceStream("donate.json")!, Json.Default.DonateData); } catch { }
 
         var col = new FlowLayoutPanel
         {

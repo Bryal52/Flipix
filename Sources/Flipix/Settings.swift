@@ -30,58 +30,65 @@ struct Gesture: Equatable {
     }
 }
 
+/// A preference kept in memory, so reading it on every key press costs nothing; a change is saved at once.
+@propertyWrapper struct Saved<Value: Equatable> {
+    private let key: String
+    private var value: Value
+
+    init(wrappedValue: Value, _ key: String) {
+        self.key = key
+        value = UserDefaults.standard.object(forKey: key) as? Value ?? wrappedValue
+    }
+
+    var wrappedValue: Value {
+        get { value }
+        set {
+            guard newValue != value else { return }
+            value = newValue
+            UserDefaults.standard.set(newValue, forKey: key)
+        }
+    }
+}
+
 /// All preferences, stored in the app's own defaults (com.umid.flipix).
 final class Settings {
     static let shared = Settings()
-    private let d = UserDefaults.standard
 
-    private func gesture(_ name: String, _ fallback: Gesture) -> Gesture {
+    var convertGesture = Settings.load("convert", Gesture(key: .option, side: .any, double: true)) {
+        didSet { Settings.save(convertGesture, "convert") }
+    }
+    var switchGesture = Settings.load("switch", .off) { didSet { Settings.save(switchGesture, "switch") } }
+    var caseGesture = Settings.load("case", .off) { didSet { Settings.save(caseGesture, "case") } }
+
+    @Saved("enabled") var enabled = true
+    @Saved("autoConvert") var autoConvert = false
+    @Saved("learnFromUndo") var learnFromUndo = true
+    @Saved("wholePhrase") var wholePhrase = false
+    @Saved("smartSelection") var smartSelection = false
+    @Saved("perAppLayout") var perAppLayout = false
+    /// Menu bar icon: "mark" (Flipix), "flagMono" (white flag of the layout), "flagColor" (emoji flag).
+    @Saved("menuIcon") var menuIcon = "mark"
+    @Saved("ruSwitcherAsked") var ruSwitcherAsked = false
+
+    @Saved("layout1") var firstLayoutID = ""
+    @Saved("layout2") var secondLayoutID = ""
+
+    @Saved("excludedApps") var excludedApps: [String] = []
+    @Saved("neverWords") var neverWords: [String] = []
+    @Saved("alwaysWords") var alwaysWords: [String] = []
+    @Saved("appLayouts") var appLayouts: [String: String] = [:]
+
+    private static func load(_ name: String, _ fallback: Gesture) -> Gesture {
+        let d = UserDefaults.standard
         guard let key = d.string(forKey: name + ".key").flatMap(Gesture.Key.init) else { return fallback }
         return Gesture(key: key, side: d.string(forKey: name + ".side").flatMap(Gesture.Side.init) ?? .any,
                        double: d.bool(forKey: name + ".double"))
     }
 
-    private func setGesture(_ g: Gesture, _ name: String) {
+    private static func save(_ g: Gesture, _ name: String) {
+        let d = UserDefaults.standard
         d.set(g.key.rawValue, forKey: name + ".key")
         d.set(g.side.rawValue, forKey: name + ".side")
         d.set(g.double, forKey: name + ".double")
-    }
-
-    private func bool(_ key: String, _ fallback: Bool) -> Bool {
-        d.object(forKey: key) == nil ? fallback : d.bool(forKey: key)
-    }
-
-    var convertGesture: Gesture {
-        get { gesture("convert", Gesture(key: .option, side: .any, double: true)) }
-        set { setGesture(newValue, "convert") }
-    }
-    var switchGesture: Gesture {
-        get { gesture("switch", .off) }
-        set { setGesture(newValue, "switch") }
-    }
-    var caseGesture: Gesture {
-        get { gesture("case", .off) }
-        set { setGesture(newValue, "case") }
-    }
-
-    var enabled: Bool { get { bool("enabled", true) } set { d.set(newValue, forKey: "enabled") } }
-    var autoConvert: Bool { get { bool("autoConvert", false) } set { d.set(newValue, forKey: "autoConvert") } }
-    var learnFromUndo: Bool { get { bool("learnFromUndo", true) } set { d.set(newValue, forKey: "learnFromUndo") } }
-    var wholePhrase: Bool { get { bool("wholePhrase", false) } set { d.set(newValue, forKey: "wholePhrase") } }
-    var smartSelection: Bool { get { bool("smartSelection", false) } set { d.set(newValue, forKey: "smartSelection") } }
-    var perAppLayout: Bool { get { bool("perAppLayout", false) } set { d.set(newValue, forKey: "perAppLayout") } }
-    /// Menu bar icon: "mark" (Flipix), "flagMono" (white flag of the layout), "flagColor" (emoji flag).
-    var menuIcon: String { get { d.string(forKey: "menuIcon") ?? "mark" } set { d.set(newValue, forKey: "menuIcon") } }
-    var ruSwitcherAsked: Bool { get { bool("ruSwitcherAsked", false) } set { d.set(newValue, forKey: "ruSwitcherAsked") } }
-
-    var firstLayoutID: String { get { d.string(forKey: "layout1") ?? "" } set { d.set(newValue, forKey: "layout1") } }
-    var secondLayoutID: String { get { d.string(forKey: "layout2") ?? "" } set { d.set(newValue, forKey: "layout2") } }
-
-    var excludedApps: [String] { get { d.stringArray(forKey: "excludedApps") ?? [] } set { d.set(newValue, forKey: "excludedApps") } }
-    var neverWords: [String] { get { d.stringArray(forKey: "neverWords") ?? [] } set { d.set(newValue, forKey: "neverWords") } }
-    var alwaysWords: [String] { get { d.stringArray(forKey: "alwaysWords") ?? [] } set { d.set(newValue, forKey: "alwaysWords") } }
-    var appLayouts: [String: String] {
-        get { d.dictionary(forKey: "appLayouts") as? [String: String] ?? [:] }
-        set { d.set(newValue, forKey: "appLayouts") }
     }
 }

@@ -25,8 +25,22 @@ sealed class Engine : IDisposable
 
     /// Last real application window (not the taskbar or Flipix itself): for "don't work in this app".
     public string? FrontExe { get; private set; }
-    public string? FrontName { get; private set; }
+    string? frontPath;
     IntPtr frontHwnd;
+
+    /// Its readable name. Read from the file only when the tray menu asks for it.
+    public string? FrontName
+    {
+        get
+        {
+            try
+            {
+                if (frontPath != null && FileVersionInfo.GetVersionInfo(frontPath).FileDescription is { } d && d.Trim().Length > 0) return d;
+            }
+            catch { }
+            return FrontExe;
+        }
+    }
 
     // Modifier taps
     uint heldModifier;
@@ -42,6 +56,7 @@ sealed class Engine : IDisposable
     public WordChecker Checker => checker;
 
     static readonly uint[] Modifiers = { 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0x5B, 0x5C };
+    static bool IsModifier(uint vk) => vk is (>= 0xA0 and <= 0xA5) or 0x5B or 0x5C;
 
     public Engine()
     {
@@ -63,7 +78,6 @@ sealed class Engine : IDisposable
     {
         IntPtr module = Native.GetModuleHandle(null);
         keyboardHook = Native.SetWindowsHookEx(Native.WH_KEYBOARD_LL, keyboardProc, module, 0);
-        mouseHook = Native.SetWindowsHookEx(Native.WH_MOUSE_LL, mouseProc, module, 0);
         foregroundHook = Native.SetWinEventHook(Native.EVENT_SYSTEM_FOREGROUND, Native.EVENT_SYSTEM_FOREGROUND, IntPtr.Zero,
                                                 foregroundProc, 0, 0, 0);
         ForegroundChanged(IntPtr.Zero, 0, Native.GetForegroundWindow(), 0, 0, 0, 0);
@@ -72,9 +86,23 @@ sealed class Engine : IDisposable
     public void Dispose()
     {
         if (keyboardHook != IntPtr.Zero) Native.UnhookWindowsHookEx(keyboardHook);
-        if (mouseHook != IntPtr.Zero) Native.UnhookWindowsHookEx(mouseHook);
+        StopWatchingMouse();
         if (foregroundHook != IntPtr.Zero) Native.UnhookWinEvent(foregroundHook);
-        keyboardHook = mouseHook = foregroundHook = IntPtr.Zero;
+        keyboardHook = foregroundHook = IntPtr.Zero;
+    }
+
+    /// Windows calls a mouse hook on every movement of the mouse, so it exists only while there is
+    /// something for a click to reset: from the first key until the next click.
+    void WatchMouse()
+    {
+        if (mouseHook == IntPtr.Zero)
+            mouseHook = Native.SetWindowsHookEx(Native.WH_MOUSE_LL, mouseProc, Native.GetModuleHandle(null), 0);
+    }
+
+    void StopWatchingMouse()
+    {
+        if (mouseHook != IntPtr.Zero) Native.UnhookWindowsHookEx(mouseHook);
+        mouseHook = IntPtr.Zero;
     }
 
     void ForegroundChanged(IntPtr hook, uint type, IntPtr hwnd, int idObject, int idChild, uint thread, uint time)
@@ -85,21 +113,19 @@ sealed class Engine : IDisposable
             return;
         Native.GetWindowThreadProcessId(hwnd, out uint pid);
         if (pid == Environment.ProcessId) return;
-        string? exe = null, name = null;
-        try
-        {
-            using var p = Process.GetProcessById((int)pid);
-            exe = p.ProcessName + ".exe";
-            name = p.MainModule?.FileVersionInfo.FileDescription;
-        }
-        catch { }
+        string? path = Native.ProcessPath(pid);
+        string? exe = Path.GetFileName(path);
         if (settings.PerAppLayout && exe != null)
         {
             if (FrontExe != null && frontHwnd != IntPtr.Zero)
             {
                 uint prevThread = Native.GetWindowThreadProcessId(frontHwnd, out _);
-                settings.AppLayouts[FrontExe] = new KeyboardLayout(Native.GetKeyboardLayout(prevThread)).Id;
-                settings.Save();
+                string id = KeyboardLayout.For(Native.GetKeyboardLayout(prevThread)).Id;
+                if (settings.AppLayouts.GetValueOrDefault(FrontExe) != id)
+                {
+                    settings.AppLayouts[FrontExe] = id;
+                    settings.Save();
+                }
             }
             if (settings.AppLayouts.TryGetValue(exe, out var stored)
                 && KeyboardLayout.Enabled().FirstOrDefault(l => l.Id == stored) is { } layout)
@@ -107,7 +133,7 @@ sealed class Engine : IDisposable
         }
         frontHwnd = hwnd;
         FrontExe = exe;
-        FrontName = string.IsNullOrWhiteSpace(name) ? exe : name;
+        frontPath = path;
         Reset();
     }
 
@@ -119,6 +145,7 @@ sealed class Engine : IDisposable
         {
             OtherInput();  // a click: the caret may have moved anywhere
             Reset();
+            ui.Post(_ => { if (buffer.Count == 0 && modifierDown == null && lastTapVk == null) StopWatchingMouse(); }, null);
         }
         return Native.CallNextHookEx(mouseHook, nCode, wParam, lParam);
     }
@@ -135,7 +162,7 @@ sealed class Engine : IDisposable
         try { block = down ? KeyDown(k) : KeyUp(k); }
         catch { block = false; }
         if (block) return (IntPtr)1;
-        if (down && injecting > 0 && !Modifiers.Contains(k.vkCode))
+        if (down && injecting > 0 && !IsModifier(k.vkCode))
         {
             // Flipix is still retyping: this key goes after its output, not into the middle of it.
             var replay = Injector.Key((ushort)k.vkCode, false);
@@ -151,13 +178,21 @@ sealed class Engine : IDisposable
         lastAutoWord = null;
     }
 
-    bool IsExcluded => FrontExe != null && settings.ExcludedApps.Any(a => a.Equals(FrontExe, StringComparison.OrdinalIgnoreCase));
+    bool IsExcluded
+    {
+        get
+        {
+            foreach (var app in settings.ExcludedApps)
+                if (app.Equals(FrontExe, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+    }
 
     /// Returns true when the key must not reach the app (Flipix retypes it itself).
     bool KeyDown(Native.KBDLLHOOKSTRUCT k)
     {
         uint vk = k.vkCode;
-        if (Modifiers.Contains(vk)) { ModifierDown(vk); return false; }
+        if (IsModifier(vk)) { ModifierDown(vk); return false; }
         OtherInput();
         if (IsExcluded || Native.IsDown(0x11) || Native.IsDown(0x12) || Native.IsDown(0x5B) || Native.IsDown(0x5C))
         {
@@ -177,7 +212,7 @@ sealed class Engine : IDisposable
             return false;
         }
         var layout = KeyboardLayout.Current();
-        if (Pair == null || !Pair.Contains(layout))
+        if (Pair == null || !Pair.Contains(layout) || Native.PasswordFocused())
         {
             Reset();
             return false;
@@ -189,6 +224,7 @@ sealed class Engine : IDisposable
         lastAutoWord = null;
         if (stroke.IsSpace && settings.AutoConvert && AutoConvert(stroke)) return true;
         buffer.Add(stroke);
+        WatchMouse();
         if (buffer.Count > MaxStrokes) buffer.RemoveRange(0, buffer.Count - MaxStrokes);
         return false;
     }
@@ -196,13 +232,12 @@ sealed class Engine : IDisposable
     bool KeyUp(Native.KBDLLHOOKSTRUCT k)
     {
         uint vk = k.vkCode;
-        if (!Modifiers.Contains(vk)) return false;
+        if (!IsModifier(vk)) return false;
         heldModifier = 0;
         bool tap = modifierDown == vk && Environment.TickCount64 - modifierDownTime < 500 && !OthersHeld(vk);
         modifierDown = null;
         if (!tap || IsExcluded) return false;
-        bool used = new[] { settings.Convert, settings.Switch, settings.Case }.Any(g => g.VirtualKeys.Contains(vk));
-        if (!used) return false;
+        if (!IsTrigger(vk)) return false;
         // Alt alone opens the app's menu and Win alone the Start menu. A dummy key between press and
         // release (vk 0xE8 is unassigned) makes Windows treat it as a shortcut and do nothing.
         bool mask = vk is 0xA4 or 0xA5 or 0x5B or 0x5C;
@@ -214,7 +249,14 @@ sealed class Engine : IDisposable
 
     // MARK: Modifier taps
 
-    static bool OthersHeld(uint vk) => Modifiers.Where(m => m != vk).Any(m => Native.IsDown((int)m));
+    static bool OthersHeld(uint vk)
+    {
+        foreach (uint m in Modifiers)
+            if (m != vk && Native.IsDown((int)m)) return true;
+        return false;
+    }
+
+    bool IsTrigger(uint vk) => settings.Convert.Uses(vk) || settings.Switch.Uses(vk) || settings.Case.Uses(vk);
 
     void ModifierDown(uint vk)
     {
@@ -222,6 +264,7 @@ sealed class Engine : IDisposable
         heldModifier = vk;
         modifierDown = OthersHeld(vk) ? null : vk;  // pressed alone, not as part of a chord
         modifierDownTime = Environment.TickCount64;
+        if (IsTrigger(vk)) WatchMouse();
     }
 
     /// A key press or click between taps: it was a shortcut, not a gesture.
@@ -240,7 +283,7 @@ sealed class Engine : IDisposable
             (settings.Convert, ConvertTriggered),
             (settings.Switch, SwitchTriggered),
             (settings.Case, CaseTriggered),
-        }.Where(a => a.Gesture.VirtualKeys.Contains(vk)).ToList();
+        }.Where(a => a.Gesture.Uses(vk)).ToList();
         if (actions.Count == 0) return;
 
         long now = Environment.TickCount64;
@@ -419,8 +462,9 @@ sealed class Engine : IDisposable
         string typed = string.Concat(word.Select(s => s.Text));
         string converted = string.Concat(word.Select(s => s.TextIn(to)));
         string key = WordChecker.Core(typed).ToLowerInvariant();
-        var never = settings.NeverWords.Select(w => w.ToLowerInvariant()).ToHashSet();
-        if (key.Length == 0 || never.Contains(key) || never.Contains(WordChecker.Core(converted).ToLowerInvariant())) return false;
+        string result = WordChecker.Core(converted);
+        if (key.Length == 0 || settings.NeverWords.Any(w => w.Equals(key, StringComparison.OrdinalIgnoreCase)
+                                                            || w.Equals(result, StringComparison.OrdinalIgnoreCase))) return false;
         bool always = settings.AlwaysWords.Any(w => w.Equals(key, StringComparison.OrdinalIgnoreCase));
         if (!always && !checker.IsMistyped(typed, from, converted, to)) return false;
 

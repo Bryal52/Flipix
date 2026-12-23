@@ -8,7 +8,7 @@ INSTALL=1
 [ "$1" = "--no-install" ] && INSTALL=0
 VERSION=1.0.0
 
-swift build -c release --product Flipix
+swift build -c release --product Flipix -Xswiftc -Osize
 BIN=.build/release/Flipix
 "$BIN" --selftest
 
@@ -35,6 +35,7 @@ APP=dist/Flipix.app
 rm -rf dist
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/Flipix"
+strip -x "$APP/Contents/MacOS/Flipix" 2>/dev/null
 cp -R Resources/donate "$APP/Contents/Resources/donate"
 
 [ -f Resources/icon-1024.png ] || swift tools/make-icon.swift Resources/icon-1024.png
@@ -42,6 +43,7 @@ ICONSET=dist/AppIcon.iconset
 mkdir -p "$ICONSET"
 for s in 16 32 128 256 512; do
   sips -z $s $s Resources/icon-1024.png --out "$ICONSET/icon_${s}x${s}.png" >/dev/null
+  [ $s = 512 ] && continue  # a 1024 px copy would double the whole app and is never shown that big
   sips -z $((s*2)) $((s*2)) Resources/icon-1024.png --out "$ICONSET/icon_${s}x${s}@2x.png" >/dev/null
 done
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"

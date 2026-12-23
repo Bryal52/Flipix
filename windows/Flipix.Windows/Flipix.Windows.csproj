@@ -14,10 +14,32 @@
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
     <InvariantGlobalization>false</InvariantGlobalization>
+    <!-- A tray app: no second garbage-collector thread, no debugger or tracing hooks -->
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <TieredPGO>false</TieredPGO>
+    <EventSourceSupport>false</EventSourceSupport>
+    <SatelliteResourceLanguages>ru</SatelliteResourceLanguages>
+    <DebugType>none</DebugType>
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="Assets\flipix.ico" LogicalName="flipix.ico" />
     <EmbeddedResource Include="..\..\Resources\donate\kitten.png" LogicalName="kitten.png" />
     <EmbeddedResource Include="..\..\Resources\donate\donate.json" LogicalName="donate.json" />
   </ItemGroup>
+
+  <!-- Parts of .NET that Flipix never uses stay out of the exe. First of all the whole network stack:
+       it is not blocked there, it is simply absent. CI opens every window and types with what is left. -->
+  <PropertyGroup>
+    <Unused>System\.Net\..*|msquic|System\.Private\.Xml.*|System\.Xml\..*|System\.Linq\.(Expressions|Parallel|Queryable|AsyncEnumerable)</Unused>
+    <Unused>$(Unused)|System\.Data.*|System\.Transactions.*|System\.DirectoryServices.*|System\.Private\.DataContractSerialization|System\.Runtime\.Serialization\.(Xml|Json)</Unused>
+    <Unused>$(Unused)|System\.Windows\.Forms\.Design.*|System\.Design|System\.CodeDom|System\.Drawing\.Design|Microsoft\.VisualBasic.*|Microsoft\.CSharp|WindowsBase</Unused>
+    <Unused>$(Unused)|System\.Diagnostics\.(EventLog.*|PerformanceCounter)|System\.Threading\.Tasks\.Dataflow|System\.Formats\.Tar|System\.IO\.(Packaging|Pipes.*|Compression.*)</Unused>
+    <Unused>$(Unused)|System\.Security\.Cryptography\.(Pkcs|Xml)|System\.Reflection\.DispatchProxy|System\.ServiceProcess|System\.Web.*</Unused>
+    <Unused>$(Unused)|Microsoft\.DiaSymReader\.Native.*|mscordaccore.*|mscordbi|clrgc|clrgcexp|createdump</Unused>
+  </PropertyGroup>
+  <Target Name="DropUnused" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(Filename)', '^($(Unused))$'))" />
+    </ItemGroup>
+  </Target>
 </Project>

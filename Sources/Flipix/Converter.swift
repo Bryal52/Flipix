@@ -103,6 +103,7 @@ struct TextFlipper {
 /// Spelling checks with the macOS built-in dictionaries (offline).
 final class WordChecker {
     private let spell = NSSpellChecker.shared
+    private lazy var languages = Set(spell.availableLanguages)
     private let shortWords: [String: Set<String>] = [
         "ru": ["не", "на", "по", "то", "мы", "вы", "он", "да", "за", "из", "от", "до", "же", "ли", "бы", "ну", "но",
                "как", "так", "что", "уже", "ты", "я", "их", "её", "ее", "со", "во", "ко", "об", "оно", "она", "они"],
@@ -111,7 +112,7 @@ final class WordChecker {
     ]
 
     func isWord(_ word: String, language: String) -> Bool {
-        let lang = spell.availableLanguages.contains(language) ? language : String(language.prefix(2))
+        let lang = languages.contains(language) ? language : String(language.prefix(2))
         let range = spell.checkSpelling(of: word, startingAt: 0, language: lang, wrap: false,
                                         inSpellDocumentWithTag: 0, wordCount: nil)
         return range.location == NSNotFound

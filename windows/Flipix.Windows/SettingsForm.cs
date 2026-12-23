@@ -269,13 +269,6 @@ sealed class SettingsForm : Form
         settings.Case = caseRow.Gesture;
         settings.Save();
     }
-
-    protected override void OnFormClosing(FormClosingEventArgs e)
-    {
-        // Keep the window for next time; Flipix itself stays in the tray.
-        if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); }
-        base.OnFormClosing(e);
-    }
 }
 
 /// Key + side + "double" for one action.

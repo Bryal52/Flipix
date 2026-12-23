@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.Win32;
 
 namespace Flipix;
@@ -13,22 +14,11 @@ sealed class Gesture
     public static readonly string[] Keys = { "off", "alt", "shift", "ctrl", "win" };
     public static readonly string[] Sides = { "any", "left", "right" };
 
-    /// Virtual key codes of the modifier: left first, right second.
-    public uint[] VirtualKeys
+    /// Whether this physical key (left or right) belongs to the gesture.
+    public bool Uses(uint vk)
     {
-        get
-        {
-            (uint l, uint r) = Key switch
-            {
-                "alt" => (0xA4u, 0xA5u),
-                "shift" => (0xA0u, 0xA1u),
-                "ctrl" => (0xA2u, 0xA3u),
-                "win" => (0x5Bu, 0x5Cu),
-                _ => (0u, 0u),
-            };
-            if (l == 0) return Array.Empty<uint>();
-            return Side == "left" ? new[] { l } : Side == "right" ? new[] { r } : new[] { l, r };
-        }
+        uint left = Key switch { "alt" => 0xA4, "shift" => 0xA0, "ctrl" => 0xA2, "win" => 0x5B, _ => 0 };
+        return left != 0 && (vk == left && Side != "right" || vk == left + 1 && Side != "left");
     }
 
     public string Title
@@ -42,6 +32,12 @@ sealed class Gesture
         }
     }
 }
+
+/// JSON code generated at build time: faster start, no reflection.
+[JsonSourceGenerationOptions(WriteIndented = true)]
+[JsonSerializable(typeof(Settings))]
+[JsonSerializable(typeof(DonateData))]
+sealed partial class Json : JsonSerializerContext;
 
 /// All preferences, stored in %APPDATA%\Flipix\settings.json.
 sealed class Settings
@@ -68,13 +64,12 @@ sealed class Settings
     public static string Dir { get; } = Environment.GetEnvironmentVariable("FLIPIX_HOME")
         ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Flipix");
     static string FilePath => Path.Combine(Dir, "settings.json");
-    static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
     public static Settings Shared { get; } = Load();
 
     static Settings Load()
     {
-        try { return JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath), Json) ?? new Settings(); }
+        try { return JsonSerializer.Deserialize(File.ReadAllText(FilePath), Json.Default.Settings) ?? new Settings(); }
         catch { return new Settings(); }
     }
 
@@ -83,7 +78,9 @@ sealed class Settings
         try
         {
             Directory.CreateDirectory(Dir);
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(this, Json));
+            // Through a second file: a crash or power cut in the middle cannot lose the settings.
+            File.WriteAllText(FilePath + ".new", JsonSerializer.Serialize(this, Json.Default.Settings));
+            File.Move(FilePath + ".new", FilePath, true);
         }
         catch { }
     }

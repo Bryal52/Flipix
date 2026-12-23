@@ -55,8 +55,8 @@ static class SelfTest
             if (!ok) failures++;
             Console.WriteLine($"{(ok ? "ok  " : "FAIL")} {name}: «{got}»{(ok ? "" : $" ≠ «{want}»")}");
         }
-        var en = new KeyboardLayout(Native.LoadKeyboardLayout("00000409", 0x80));  // KLF_NOTELLSHELL
-        var ru = new KeyboardLayout(Native.LoadKeyboardLayout("00000419", 0x80));
+        var en = KeyboardLayout.For(Native.LoadKeyboardLayout("00000409", 0x80));  // KLF_NOTELLSHELL
+        var ru = KeyboardLayout.For(Native.LoadKeyboardLayout("00000419", 0x80));
         var pair = new LayoutPair(en, ru);
         Console.WriteLine($"layouts: {en.Name} [{en.Language}] ⇄ {ru.Name} [{ru.Language}]");
 

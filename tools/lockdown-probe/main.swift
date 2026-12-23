@@ -87,6 +87,7 @@ check("http blocked", !http(.ephemeral))
 check("background http blocked", !http(.background(withIdentifier: "com.umid.flipix.probe")))
 check("child process blocked", !run())
 if closed { check("opening a link blocked", !openLink()) }  // otherwise it would pop up a window
+check("writing a file blocked", !FileManager.default.createFile(atPath: "/private/tmp/flipix-probe-\(getpid())", contents: nil))
 check("offline dictionary works", NSSpellChecker.shared.checkSpelling(
     of: "привет", startingAt: 0, language: "ru", wrap: false, inSpellDocumentWithTag: 0, wordCount: nil).location == NSNotFound)
 exit(failures == 0 ? 0 : 1)

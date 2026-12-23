@@ -2,7 +2,7 @@ import AppKit
 import CoreText
 import ServiceManagement
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
     let engine = Engine()
     private let settings = Settings.shared
     private var statusItem: NSStatusItem!
@@ -121,6 +121,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func showSettings() {
         if settingsWindow == nil {
             settingsWindow = SettingsWindow(engine: engine) { [weak self] in self?.updateIcon() }
+            settingsWindow?.window.delegate = self
         }
         settingsWindow?.reload()
         NSApp.activate(ignoringOtherApps: true)
@@ -128,8 +129,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc func showDonate() {
-        if donateWindow == nil { donateWindow = DonateWindow() }
+        if donateWindow == nil {
+            donateWindow = DonateWindow()
+            donateWindow?.window.delegate = self
+        }
         donateWindow?.show()
+    }
+
+    /// A closed window gives its memory back; the next opening builds it anew.
+    func windowWillClose(_ notification: Notification) {
+        let closed = notification.object as? NSWindow
+        DispatchQueue.main.async { [self] in
+            if closed === settingsWindow?.window { settingsWindow = nil }
+            if closed === donateWindow?.window { donateWindow = nil }
+        }
     }
 
     // MARK: - RuSwitcher

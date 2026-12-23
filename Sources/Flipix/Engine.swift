@@ -141,7 +141,7 @@ final class Engine {
     }
 
     private func reset() {
-        buffer.removeAll()
+        buffer.removeAll(keepingCapacity: true)
         lastAutoWord = nil
     }
 
@@ -149,6 +149,8 @@ final class Engine {
         guard let id = frontBundleID else { return false }
         return settings.excludedApps.contains(id)
     }
+
+    private static let wordEnds: Set<UInt16> = [36, 76, 48, 53, 123, 124, 125, 126, 115, 119, 116, 121, 117, 71]
 
     /// Returns false when the key must not reach the app (Flipix retypes it itself).
     private func keyDown(_ event: CGEvent) -> Bool {
@@ -165,8 +167,7 @@ final class Engine {
             return true
         }
         // Return, Tab, Esc, arrows, Home/End, Page Up/Down, Forward Delete, F-keys: the word is over.
-        let resets: Set<UInt16> = [36, 76, 48, 53, 123, 124, 125, 126, 115, 119, 116, 121, 117, 71]
-        guard !resets.contains(code), let layout = currentLayout, let pair, pair.contains(layout) else {
+        guard !Self.wordEnds.contains(code), let layout = currentLayout, let pair, pair.contains(layout) else {
             reset()
             return true
         }
@@ -373,8 +374,8 @@ final class Engine {
         let typed = word.map(\.text).joined()
         let converted = word.map { $0.text(in: to) }.joined()
         let key = WordChecker.core(typed).lowercased()
-        let never = Set(settings.neverWords.map { $0.lowercased() })
-        guard !key.isEmpty, !never.contains(key), !never.contains(WordChecker.core(converted).lowercased()) else { return false }
+        let result = WordChecker.core(converted).lowercased()
+        guard !key.isEmpty, !settings.neverWords.contains(where: { [key, result].contains($0.lowercased()) }) else { return false }
         let always = settings.alwaysWords.contains { $0.lowercased() == key }
         guard always || checker.isMistyped(typed, typedIn: from, converted: converted, convertedIn: to) else { return false }
 

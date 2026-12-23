@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Microsoft.Win32;
 
 namespace Flipix;
 
@@ -13,6 +14,7 @@ sealed class TrayApp : ApplicationContext
     SettingsForm? settingsForm;
     DonateForm? donateForm;
     string iconKey = "";
+    Color foreground = Icons.Foreground;
 
     public TrayApp()
     {
@@ -24,9 +26,11 @@ sealed class TrayApp : ApplicationContext
         tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) ShowSettings(); };
         UpdateIcon();
         tray.Visible = true;
-        // Other apps switch layouts without telling anyone, so the icon follows the foreground window.
+        // Other apps switch layouts without telling anyone, so a flag has to look at the foreground window.
+        // The plain mark does not change: no timer then, only a fresh tooltip when the mouse comes near.
         poll.Tick += (_, _) => UpdateIcon();
-        poll.Start();
+        tray.MouseMove += (_, _) => UpdateIcon();
+        SystemEvents.UserPreferenceChanged += ThemeChanged;
         if (!engine.IsRunning)
             MessageBox.Show("Flipix не смог подключиться к клавиатуре.", "Flipix", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         OfferToClosePunto();
@@ -36,9 +40,12 @@ sealed class TrayApp : ApplicationContext
     {
         var layout = KeyboardLayout.Current();
         bool paused = !settings.Enabled || !engine.IsRunning;
-        var color = Icons.Foreground;
+        var color = foreground;
+        poll.Enabled = settings.MenuIcon != "mark";
+        string tip = $"Flipix · {layout.Name}";
+        if (tray.Text != tip) tray.Text = tip;
         int size = SystemInformation.SmallIconSize.Width;
-        string key = $"{settings.MenuIcon}|{layout.Language}|{paused}|{color.ToArgb()}|{size}";
+        string key = $"{settings.MenuIcon}|{(settings.MenuIcon == "mark" ? "" : layout.Language)}|{paused}|{color.ToArgb()}|{size}";
         if (key == iconKey) return;
         iconKey = key;
         using var bmp = settings.MenuIcon switch
@@ -50,7 +57,12 @@ sealed class TrayApp : ApplicationContext
         var old = tray.Icon;
         tray.Icon = Icons.ToIcon(bmp);
         old?.Dispose();
-        tray.Text = $"Flipix · {layout.Name}";
+    }
+
+    void ThemeChanged(object sender, UserPreferenceChangedEventArgs e)
+    {
+        foreground = Icons.Foreground;
+        UpdateIcon();
     }
 
     void BuildMenu()
@@ -121,7 +133,8 @@ sealed class TrayApp : ApplicationContext
 
     protected override void ExitThreadCore()
     {
-        poll.Stop();
+        poll.Dispose();
+        SystemEvents.UserPreferenceChanged -= ThemeChanged;
         tray.Visible = false;
         tray.Dispose();
         engine.Dispose();
