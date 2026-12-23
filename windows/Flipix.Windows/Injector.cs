@@ -147,7 +147,11 @@ sealed class Injector
     void Paste(string text)
     {
         var saved = SaveClipboard();
-        try { Clipboard.SetDataObject(new DataObject(DataFormats.UnicodeText, text), true, 5, 50); } catch { return; }
+        var data = new DataObject(DataFormats.UnicodeText, text);
+        // Not into the clipboard history and not to other devices through the Microsoft account.
+        foreach (var format in new[] { "CanUploadToCloudClipboard", "CanIncludeInClipboardHistory", "ExcludeClipboardContentFromMonitorProcessing" })
+            data.SetData(format, false, new MemoryStream(new byte[4]));
+        try { Clipboard.SetDataObject(data, true, 5, 50); } catch { return; }
         Tap('V', 1, VK_CONTROL);
         Thread.Sleep(400);
         RestoreClipboard(saved);

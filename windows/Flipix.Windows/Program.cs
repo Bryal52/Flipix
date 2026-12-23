@@ -5,6 +5,7 @@ static class Program
     [STAThread]
     static int Main(string[] args)
     {
+        if (Lockdown.RunCommand(args) is { } code) return code;
         if (args.Contains("--selftest")) return SelfTest.Run();
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
@@ -14,8 +15,30 @@ static class Program
 
         using var single = new Mutex(true, @"Local\Flipix.SingleInstance", out bool first);
         if (!first) return 0;
+        // Before the first key is seen: no network and no helper programs. Refuse to run without that.
+        if (!CloseNetwork()) return 1;
         Application.Run(new TrayApp());
         return 0;
+    }
+
+    static bool CloseNetwork()
+    {
+        if (!Lockdown.IsClosed())
+        {
+            var answer = MessageBox.Show("Flipix видит всё, что вы печатаете, поэтому сначала навсегда закрывает себе интернет.\n\n"
+                                         + "Windows один раз попросит права администратора. Без этого Flipix не работает.",
+                                         "Flipix", MessageBoxButtons.OKCancel, MessageBoxIcon.Information);
+            if (answer != DialogResult.OK) return false;
+            if (!Lockdown.AskToClose()) return Refuse();
+        }
+        return Lockdown.ForbidChildProcesses() || Refuse();
+    }
+
+    static bool Refuse()
+    {
+        MessageBox.Show("Не получилось закрыть программе доступ в интернет, а без этого Flipix не работает.",
+                        "Flipix не запущен", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        return false;
     }
 }
 

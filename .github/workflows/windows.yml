@@ -59,6 +59,50 @@ jobs:
           Get-Content selftest.txt -Encoding utf8
           if ($p.ExitCode -ne 0) { exit 1 }
 
+      # For real: the same Lockdown.cs, connections to this machine's own addresses, also without administrator rights.
+      - name: Network lockdown
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          dotnet publish windows/LockdownProbe -c Release -o C:/probe/server
+          Copy-Item C:/probe/server C:/probe/closed -Recurse
+          $server = Start-Process C:/probe/server/LockdownProbe.exe -ArgumentList "serve" -PassThru -WindowStyle Hidden
+          Start-Sleep 2
+          $bad = 0
+          function Expect($name, $want) { if ($LASTEXITCODE -ne $want) { "FAIL $name (exit $LASTEXITCODE)"; $script:bad++ } else { "ok   $name" } }
+          $probe = "C:/probe/closed/LockdownProbe.exe"
+          & $probe open;            Expect "open before" 0
+          & $probe --close-network; Expect "filters added" 0
+          & $probe --close-network; Expect "adding twice is fine" 0
+          & $probe;                 Expect "everything blocked" 0
+
+          $flipix = (Resolve-Path dist/win/Flipix.exe).Path
+          New-Item -ItemType Directory C:/probe/app | Out-Null
+          Copy-Item $flipix C:/probe/app
+          function Flipix($arg) { (Start-Process C:/probe/app/Flipix.exe -ArgumentList $arg -Wait -PassThru).ExitCode }
+          $r = Flipix "--check-network"; if ($r -ne 1) { "FAIL Flipix.exe open at first: $r"; $bad++ }
+          $r = Flipix "--close-network"; if ($r -ne 0) { "FAIL Flipix.exe closes: $r"; $bad++ }
+          $r = Flipix "--check-network"; if ($r -ne 0) { "FAIL Flipix.exe closed: $r"; $bad++ } else { "ok   Flipix.exe closed" }
+
+          $password = "P1!" + [guid]::NewGuid()
+          $secure = ConvertTo-SecureString $password -AsPlainText -Force
+          New-LocalUser probeuser -Password $secure | Out-Null
+          Add-LocalGroupMember -SID S-1-5-32-545 -Member probeuser -ErrorAction SilentlyContinue
+          icacls C:\probe /grant "probeuser:(OI)(CI)RX" | Out-Null
+          $cred = [pscredential]::new("$env:COMPUTERNAME\probeuser", $secure)
+          function AsUser($arg) {
+            $p = Start-Process C:/probe/closed/LockdownProbe.exe -ArgumentList $arg -Credential $cred -WorkingDirectory C:/probe -PassThru -WindowStyle Hidden
+            $null = $p.Handle; $p.WaitForExit(60000) | Out-Null; $p.ExitCode
+          }
+          $r = AsUser "--check-network"; if ($r -ne 0) { "FAIL plain user sees the filters: $r"; $bad++ } else { "ok   plain user sees the filters" }
+          $r = AsUser "--open-network";  if ($r -ne 2) { "FAIL plain user cannot remove them: $r"; $bad++ } else { "ok   plain user cannot remove them" }
+
+          & $probe --open-network;  Expect "filters removed" 0
+          & $probe open;            Expect "open after" 0
+          Stop-Process $server
+          if ($bad) { exit 1 }
+          exit 0
+
       - name: Snapshots
         shell: pwsh
         env:

@@ -4,3 +4,5 @@ dist/
 .swiftpm/
 windows/Flipix.Windows/bin/
 windows/Flipix.Windows/obj/
+windows/LockdownProbe/bin/
+windows/LockdownProbe/obj/

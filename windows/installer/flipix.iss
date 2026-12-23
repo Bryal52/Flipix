@@ -44,3 +44,5 @@ Filename: "{app}\Flipix.exe"; Description: "Запустить Flipix"; Flags: n
 
 [UninstallRun]
 Filename: "taskkill.exe"; Parameters: "/IM Flipix.exe /F"; Flags: runhidden; RunOnceId: "KillFlipix"
+; Removes the network block of this exe (needs an administrator, like adding it did)
+Filename: "{app}\Flipix.exe"; Parameters: "--open-network"; Verb: "runas"; Flags: shellexec waituntilterminated; RunOnceId: "OpenNetwork"
