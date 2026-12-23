@@ -404,7 +404,7 @@ sealed class Engine : IDisposable
             if (text == null)
             {
                 inj.Tap(Injector.VK_LEFT, 1, Injector.VK_CONTROL, Injector.VK_SHIFT);  // Ctrl+Shift+Left selects the previous word
-                Thread.Sleep(40);
+                Injector.Pause(40);
                 text = inj.CopySelection();
             }
             if (text == null) return;

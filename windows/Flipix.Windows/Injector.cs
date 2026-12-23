@@ -61,10 +61,14 @@ sealed class Injector
     public static void SendNow(params Native.INPUT[] inputs) =>
         Native.SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<Native.INPUT>());
 
+    /// Waits, but keeps answering Windows (Join does that on an STA thread, Sleep does not). After Flipix has put
+    /// the clipboard back it owns it, and the next Ctrl+C in any app waits for an answer from this very thread.
+    public static void Pause(int ms) => Thread.CurrentThread.Join(ms);
+
     void Send(params Native.INPUT[] inputs)
     {
         SendNow(inputs);
-        Thread.Sleep(3);
+        Pause(3);
     }
 
     public void Tap(ushort vk, int times = 1, params ushort[] modifiers)
@@ -107,7 +111,7 @@ sealed class Injector
         for (int i = 0; i < 50; i++)
         {
             if (!new[] { 0x10, 0x11, 0x12, 0x5B, 0x5C }.Any(Native.IsDown)) return;
-            Thread.Sleep(10);
+            Pause(10);
         }
     }
 
@@ -123,12 +127,12 @@ sealed class Injector
         bool changed = false;
         for (int i = 0; i < 40; i++)
         {
-            Thread.Sleep(10);
+            Pause(10);
             if (Native.GetClipboardSequenceNumber() != before) { changed = true; break; }
         }
         if (changed)
         {
-            Thread.Sleep(20);
+            Pause(20);
             try { text = Clipboard.ContainsText() ? Clipboard.GetText() : null; } catch { }
             RestoreClipboard(saved);
         }
@@ -153,7 +157,7 @@ sealed class Injector
             data.SetData(format, false, new MemoryStream(new byte[4]));
         try { Clipboard.SetDataObject(data, true, 5, 50); } catch { return; }
         Tap('V', 1, VK_CONTROL);
-        Thread.Sleep(400);
+        Pause(400);
         RestoreClipboard(saved);
     }
 
