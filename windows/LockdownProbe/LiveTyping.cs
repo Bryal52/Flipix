@@ -80,6 +80,7 @@ static class LiveTyping
         if (!kept) failures++;
         Console.WriteLine($"{(kept ? "ok  " : "FAIL")} clipboard is back");
         string big = string.Concat(Enumerable.Repeat("ghbdtn ", 80)), bigResult = string.Concat(Enumerable.Repeat("привет ", 80));
+        Expect("selection of two words", box, "привет привет ", () => { box.Text = "ghbdtn ghbdtn "; box.SelectAll(); DoubleAlt(); });
         Expect("long selection is pasted", box, bigResult, () => { box.Text = big; box.SelectAll(); DoubleAlt(); });
         Expect("click forgets the word", box, "ghbdtn", () =>
         {

@@ -126,15 +126,7 @@ jobs:
             "{0}: start {1} ms, private {2:N0} MB, working set {3:N0} MB, idle CPU {4:N0} ms in 10 s, threads {5}, alive {6}" -f $name, $start, ($p.PrivateMemorySize64/1MB), ($p.WorkingSet64/1MB), ($p.TotalProcessorTime.TotalMilliseconds - $cpu), $p.Threads.Count, (-not $p.HasExited) | Out-Host
             $p
           }
-          # TEMP-COMPARE
-          Invoke-WebRequest https://github.com/Bryal52/Flipix/releases/download/v1.0.0/Flipix-1.0.0-windows-x64-portable.zip -OutFile old.zip
-          Expand-Archive old.zip old
-          (Weigh "warm-up old" (Resolve-Path old/Flipix.exe).Path).Kill()
-          $o = Weigh "old" (Resolve-Path old/Flipix.exe).Path
           dotnet publish windows/LockdownProbe -c Release -o C:/probe/typing | Out-Null
-          C:/probe/typing/LockdownProbe.exe type
-          $o.Kill(); Start-Sleep 1
-          # /TEMP-COMPARE
           (Weigh "first run" $exe).Kill()
           $n = Weigh "new" $exe
           C:/probe/typing/LockdownProbe.exe type
