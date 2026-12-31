@@ -6,11 +6,14 @@ namespace Flipix;
 /// The tray icon with its menu; owns the engine and the windows.
 sealed class TrayApp : ApplicationContext
 {
+    public const string ShowSettingsEvent = @"Local\Flipix.ShowSettings";
     readonly Settings settings = Settings.Shared;
     readonly Engine engine = new();
     readonly NotifyIcon tray = new();
     readonly ContextMenuStrip menu = new();
     readonly System.Windows.Forms.Timer poll = new() { Interval = 300 };
+    EventWaitHandle? showSettings;
+    RegisteredWaitHandle? showSettingsWait;
     SettingsForm? settingsForm;
     DonateForm? donateForm;
     string iconKey = "";
@@ -26,20 +29,45 @@ sealed class TrayApp : ApplicationContext
         menu.Opening += (_, _) => BuildMenu();
         tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) ShowSettings(); };
         UpdateIcon();
-        tray.Visible = true;
         // Other apps switch layouts without telling anyone, so a flag has to look at the foreground window.
         // The plain mark does not change: no timer then, only a fresh tooltip when the mouse comes near.
         poll.Tick += (_, _) => UpdateIcon();
         tray.MouseMove += (_, _) => UpdateIcon();
         SystemEvents.UserPreferenceChanged += ThemeChanged;
         if (!listen) return;
+        var ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
+        showSettings = new EventWaitHandle(false, EventResetMode.AutoReset, ShowSettingsEvent);
+        showSettingsWait = ThreadPool.RegisterWaitForSingleObject(showSettings, (_, _) => ui.Post(_ => ShowSettings(), null), null, -1, false);
         if (!engine.IsRunning)
             MessageBox.Show("Flipix не смог подключиться к клавиатуре.", "Flipix", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         OfferToClosePunto();
+        OfferToHideIcon();
+    }
+
+    /// Hiding needs a clear yes: the user must know that Flipix keeps running and how to get back to it.
+    public static bool ConfirmHiding(IWin32Window? owner = null) =>
+        MessageBox.Show(owner, "Скрыть значок Flipix из трея?\n\nFlipix продолжит работать и исправлять текст. Чтобы открыть настройки, "
+                               + "вернуть значок или выйти, запустите Flipix ещё раз.",
+                        "Flipix", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
+
+    void OfferToHideIcon()
+    {
+        if (settings.HideAsked || settings.MenuIcon == "hidden") return;
+        bool hide = ConfirmHiding();
+        settings.HideAsked = true;
+        if (hide) settings.MenuIcon = "hidden";
+        settings.Save();
+        UpdateIcon();
     }
 
     void UpdateIcon()
     {
+        if (settings.MenuIcon == "hidden")
+        {
+            poll.Enabled = false;
+            tray.Visible = false;
+            return;
+        }
         var layout = KeyboardLayout.Current();
         bool paused = !settings.Enabled || !engine.IsRunning;
         var color = foreground;
@@ -48,7 +76,7 @@ sealed class TrayApp : ApplicationContext
         if (tray.Text != tip) tray.Text = tip;
         int size = SystemInformation.SmallIconSize.Width;
         string key = $"{settings.MenuIcon}|{(settings.MenuIcon == "mark" ? "" : layout.Language)}|{paused}|{color.ToArgb()}|{size}";
-        if (key == iconKey) return;
+        if (key == iconKey) { tray.Visible = true; return; }
         iconKey = key;
         using var bmp = settings.MenuIcon switch
         {
@@ -59,6 +87,7 @@ sealed class TrayApp : ApplicationContext
         var old = tray.Icon;
         tray.Icon = Icons.ToIcon(bmp);
         old?.Dispose();
+        tray.Visible = true;
     }
 
     void ThemeChanged(object sender, UserPreferenceChangedEventArgs e)
@@ -113,7 +142,7 @@ sealed class TrayApp : ApplicationContext
     public void ShowSettings()
     {
         if (settingsForm == null || settingsForm.IsDisposed)
-            settingsForm = new SettingsForm(engine, UpdateIcon, ShowDonate);
+            settingsForm = new SettingsForm(engine, UpdateIcon, ShowDonate, ExitThread);
         settingsForm.Reload();
         settingsForm.Show();
         settingsForm.Activate();
@@ -144,6 +173,8 @@ sealed class TrayApp : ApplicationContext
     protected override void ExitThreadCore()
     {
         poll.Dispose();
+        showSettingsWait?.Unregister(null);
+        showSettings?.Dispose();
         SystemEvents.UserPreferenceChanged -= ThemeChanged;
         tray.Visible = false;
         tray.Dispose();

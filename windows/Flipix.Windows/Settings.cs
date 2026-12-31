@@ -52,7 +52,9 @@ sealed class Settings
     public bool SmartSelection { get; set; }
     public bool PerAppLayout { get; set; }
     public bool PuntoAsked { get; set; }
-    /// Tray icon: "mark" (Flipix), "flagMono" (white flag of the layout), "flagColor".
+    /// The user has been asked once whether to hide the tray icon.
+    public bool HideAsked { get; set; }
+    /// Tray icon: "mark" (Flipix), "flagMono" (white flag of the layout), "flagColor", "hidden" (no icon).
     public string MenuIcon { get; set; } = "mark";
     public string FirstLayout { get; set; } = "";
     public string SecondLayout { get; set; } = "";

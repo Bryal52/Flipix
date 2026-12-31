@@ -133,10 +133,33 @@ jobs:
             $p
           }
           dotnet publish windows/LockdownProbe -c Release -o C:/probe/typing | Out-Null
+          $probe = "C:/probe/typing/LockdownProbe.exe"
+          New-Item -ItemType Directory -Force snapshots | Out-Null
+          $bad = 0
+          function Expect($name, $want) { if ($LASTEXITCODE -ne $want) { "FAIL $name (exit $LASTEXITCODE)"; $script:bad++ } else { "ok   $name" } }
+
+          # First start asks about the tray icon. No: it stays, and Flipix does not ask again. Yes: it goes.
+          $p = Start-Process $exe -PassThru
+          & $probe answer $p.Id 7 snapshots/ask-hide.png; Expect "asks before hiding the icon" 0
+          & $probe icon $p.Id; Expect "answer no: the icon stays" 1
+          $p.Kill(); $p.WaitForExit()
+          $p = Start-Process $exe -PassThru
+          & $probe answer $p.Id 7 snapshots/none.png; Expect "does not ask twice" 1
+          $p.Kill(); $p.WaitForExit()
+          Remove-Item $env:FLIPIX_HOME -Recurse
+          $p = Start-Process $exe -PassThru
+          & $probe answer $p.Id 6 snapshots/ask-hide.png; Expect "asks again with fresh settings" 0
+          & $probe icon $p.Id; Expect "answer yes: no icon" 0
+          $p.Kill(); $p.WaitForExit()
+          Get-Content "$env:FLIPIX_HOME/settings.json" | Select-String "MenuIcon|HideAsked"
           (Weigh "first run" $exe).Kill()
           $n = Weigh "new" $exe
           C:/probe/typing/LockdownProbe.exe type
           $code = $LASTEXITCODE
+          & $probe icon $n.Id; Expect "still no icon after a restart" 0
+          $again = Start-Process $exe -PassThru -Wait
+          & $probe settings $n.Id snapshots/started-again.png; Expect "starting again opens the settings" 0
+          if ($bad) { $code = 1 }
           if ($n.HasExited) { "FAIL Flipix.exe has died"; $code = 1 } else { $n.Kill() }
           Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='.NET Runtime'} -MaxEvents 3 -ErrorAction SilentlyContinue | ForEach-Object { $_.Message }
           exit $code

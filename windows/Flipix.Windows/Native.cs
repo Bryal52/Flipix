@@ -61,6 +61,7 @@ static class Native
     [DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr handle);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, EntryPoint = "QueryFullProcessImageNameW")]
     public static extern bool QueryFullProcessImageName(IntPtr process, uint flags, [Out] char[] path, ref int size);
+    [DllImport("user32.dll")] public static extern bool AllowSetForegroundWindow(int pid);
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam);
 
     [DllImport("user32.dll")] public static extern IntPtr GetKeyboardLayout(uint thread);

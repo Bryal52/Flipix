@@ -14,7 +14,17 @@ static class Program
         if (snap >= 0 && snap + 1 < args.Length) return SelfTest.Snapshot(args[snap + 1]);
 
         using var single = new Mutex(true, @"Local\Flipix.SingleInstance", out bool first);
-        if (!first) return 0;
+        if (!first)
+        {
+            // Already running, maybe with a hidden icon: starting Flipix again opens its settings.
+            if (EventWaitHandle.TryOpenExisting(TrayApp.ShowSettingsEvent, out var show))
+            {
+                Native.AllowSetForegroundWindow(-1);
+                show.Set();
+                show.Dispose();
+            }
+            return 0;
+        }
         // Before the first key is seen: no network and no helper programs. Refuse to run without that.
         if (!CloseNetwork()) return 1;
         Application.Run(new TrayApp());
@@ -115,7 +125,7 @@ static class SelfTest
             c.DrawToBitmap(bmp, new Rectangle(Point.Empty, c.Size));
             bmp.Save(Path.Combine(dir, name + ".png"));
         }
-        using var form = new SettingsForm(engine, () => { }, () => { });
+        using var form = new SettingsForm(engine, () => { }, () => { }, () => { });
         form.StartPosition = FormStartPosition.Manual;
         form.Location = new Point(-3000, -3000);
         form.Reload();

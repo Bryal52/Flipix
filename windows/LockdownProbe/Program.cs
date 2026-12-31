@@ -7,6 +7,9 @@ using Flipix;
 if (Lockdown.RunCommand(args) is { } code) return code;
 
 if (args is ["type"]) return LiveTyping.Run();
+if (args is ["icon", var iconPid]) return TrayCheck.Icon(int.Parse(iconPid));
+if (args is ["answer", var askPid, var button, var shot]) return TrayCheck.Answer(int.Parse(askPid), int.Parse(button), shot);
+if (args is ["settings", var formPid, var formShot]) return TrayCheck.Settings(int.Parse(formPid), formShot);
 
 // "serve": a second copy of this exe elsewhere, not blocked, that the probe connects to.
 // It writes down every UDP packet that really arrives.

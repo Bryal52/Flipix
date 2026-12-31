@@ -7,6 +7,7 @@ sealed class SettingsForm : Form
     readonly Engine engine;
     readonly Action onChange;
     readonly Action showDonate;
+    readonly Action exit;
     public readonly TabControl Tabs = new() { Dock = DockStyle.Fill, Padding = new Point(14, 5) };
 
     readonly ComboBox layout1 = Combo(170), layout2 = Combo(170), iconCombo = Combo(230);
@@ -18,13 +19,14 @@ sealed class SettingsForm : Form
     readonly Label autoNote = Hint("");
     List<KeyboardLayout> layouts = new();
     bool loading;
-    static readonly string[] IconKinds = { "mark", "flagMono", "flagColor" };
+    static readonly string[] IconKinds = { "mark", "flagMono", "flagColor", "hidden" };
 
-    public SettingsForm(Engine engine, Action onChange, Action showDonate)
+    public SettingsForm(Engine engine, Action onChange, Action showDonate, Action exit)
     {
         this.engine = engine;
         this.onChange = onChange;
         this.showDonate = showDonate;
+        this.exit = exit;
         Text = "Flipix";
         Icon = Icons.App;
         Font = SystemFonts.MessageBoxFont;
@@ -32,7 +34,7 @@ sealed class SettingsForm : Form
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(600, 640);
+        ClientSize = new Size(600, 680);
         Tabs.TabPages.Add(Page("Основное", GeneralPage()));
         Tabs.TabPages.Add(Page("Исключения", ExceptionsPage()));
         Tabs.TabPages.Add(Page("О программе", AboutPage()));
@@ -107,6 +109,7 @@ sealed class SettingsForm : Form
             col.Controls.Add(box);
             if (help != null) col.Controls.Add(Hint(help));
         }
+        Option("Flipix включён", () => settings.Enabled, v => { settings.Enabled = v; onChange(); });
         Option("Автоматически исправлять раскладку при наборе", () => settings.AutoConvert, v => settings.AutoConvert = v,
                "Слово, набранное не в той раскладке, исправляется после пробела, если его нет в словаре Windows, а в другой "
                + "раскладке оно есть. Отменить — тем же сочетанием, что и «Исправить».");
@@ -121,15 +124,20 @@ sealed class SettingsForm : Form
         launchCheck.Margin = new Padding(3, 14, 3, 2);
         launchCheck.CheckedChanged += (_, _) => { if (!loading) LaunchAtLogin.Set(launchCheck.Checked); };
         col.Controls.Add(launchCheck);
-        iconCombo.Items.AddRange(new object[] { "Знак Flipix", "Флаг раскладки, белый", "Флаг раскладки, цветной" });
+        iconCombo.Items.AddRange(new object[] { "Знак Flipix", "Флаг раскладки, белый", "Флаг раскладки, цветной", "Скрыт" });
         iconCombo.SelectedIndexChanged += (_, _) =>
         {
             if (loading) return;
-            settings.MenuIcon = IconKinds[Math.Max(0, iconCombo.SelectedIndex)];
+            string kind = IconKinds[Math.Max(0, iconCombo.SelectedIndex)];
+            if (kind == settings.MenuIcon) return;
+            if (kind == "hidden" && !TrayApp.ConfirmHiding(this)) { Reload(); return; }
+            settings.MenuIcon = kind;
             settings.Save();
             onChange();
         };
-        col.Controls.Add(Row(new Label { Text = "Значок в трее:", AutoSize = true, Margin = new Padding(3, 8, 6, 3) }, iconCombo));
+        var quit = new Button { Text = "Выйти из Flipix", AutoSize = true, Margin = new Padding(24, 3, 3, 3) };
+        quit.Click += (_, _) => exit();
+        col.Controls.Add(Row(new Label { Text = "Значок в трее:", AutoSize = true, Margin = new Padding(3, 8, 6, 3) }, iconCombo, quit));
         return col;
     }
 
@@ -163,7 +171,7 @@ sealed class SettingsForm : Form
             Reload();
         };
         col.Controls.Add(Row(add, remove));
-        col.Controls.Add(Hint("Здесь Flipix не следит за набором вообще. Текущее приложение можно добавить и из меню в трее."));
+        col.Controls.Add(Hint("Здесь Flipix не следит за набором вообще. Текущее приложение можно добавить и из меню в трее, если значок не скрыт."));
 
         neverText.TextChanged += (_, _) => { if (!loading) { settings.NeverWords = Lines(neverText); settings.Save(); } };
         alwaysText.TextChanged += (_, _) => { if (!loading) { settings.AlwaysWords = Lines(alwaysText); settings.Save(); } };
